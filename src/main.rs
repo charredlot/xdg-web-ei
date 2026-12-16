@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::os::unix::net::UnixStream;
+use std::time::Duration;
 
 use ashpd::desktop::{
     CreateSessionOptions, PersistMode, Session,
@@ -18,19 +19,29 @@ use reis::{
     },
     tokio::{EiConvertEventStream, EiEventStream},
 };
+use rustix::time::{ClockId, clock_gettime};
+
 //use tokio::{
 //	sync::mpsc,
 //};
 
+fn monotonic_micros() -> u64 {
+    let ts = clock_gettime(ClockId::Monotonic);
+    (ts.tv_sec as u64) * 1_000_000 + (ts.tv_nsec as u64) / 1_000
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EiDeviceState {
-    resumed: bool,
+    active: bool,
+    emulating: bool,
 }
 
 #[derive(Debug)]
 pub struct EiState {
     seats: HashSet<Seat>,
     devices: HashMap<Device, EiDeviceState>,
+    last_serial: u32,
+    sequence: u32,
 }
 
 impl EiState {
@@ -38,12 +49,37 @@ impl EiState {
         Self {
             seats: HashSet::new(),
             devices: HashMap::new(),
+            last_serial: 0,
+            sequence: 0,
         }
+    }
+
+    // the device names don't seem necessarily unique
+    // maybe save keyboard and mouse with Arc?, but brute force for now
+    pub fn get_keyboard_device(&self) -> Option<&Device> {
+        self.devices.iter().find_map(|(device, _)| {
+            if device.has_capability(DeviceCapability::Keyboard) {
+                Some(device)
+            } else {
+                None
+            }
+        })
+    }
+
+    pub fn get_pointer_device(&self) -> Option<&Device> {
+        self.devices.iter().find_map(|(device, _)| {
+            if device.has_capability(DeviceCapability::Pointer) {
+                Some(device)
+            } else {
+                None
+            }
+        })
     }
 
     pub async fn handle_ei_event(
         &mut self,
         ei_event: EiEvent,
+        ei_context: &reis::ei::Context,
         ei_conn: &ReisEventConnection,
     ) -> io::Result<()> {
         println!("EI event: {:?}", ei_event);
@@ -52,7 +88,6 @@ impl EiState {
                 seat_added.seat.bind_capabilities(
                     DeviceCapability::Keyboard | DeviceCapability::Pointer,
                 );
-                // flush the capability binding
                 ei_conn.flush()?;
 
                 if let Some(old_seat) = self.seats.replace(seat_added.seat) {
@@ -73,9 +108,52 @@ impl EiState {
                 self.devices
                     .insert(dev_added.device, EiDeviceState::default());
             }
+            EiEvent::DeviceRemoved(dev_removed) => {
+                if self.devices.remove(&dev_removed.device).is_none() {
+                    println!(
+                        "WARN: unknown device removed: {:?}",
+                        dev_removed.device
+                    );
+                }
+            }
             EiEvent::DeviceResumed(dev_resumed) => {
-				
-			}
+                if let Some(device_state) =
+                    self.devices.get_mut(&dev_resumed.device)
+                {
+                    device_state.active = true;
+
+                    // device resumption happens once after adding, that's
+                    // when we can start sending events. we don't need to
+                    // do start_emulating after a pause -> resume (?)
+                    self.last_serial = dev_resumed.serial;
+                    self.sequence = self.sequence.wrapping_add(1);
+
+                    dev_resumed
+                        .device
+                        .device()
+                        .start_emulating(self.last_serial, self.sequence);
+                    ei_conn.flush()?;
+                } else {
+                    println!(
+                        "WARN: unknown device resumed: {:?}",
+                        dev_resumed.device
+                    );
+                }
+            }
+            EiEvent::DevicePaused(dev_paused) => {
+                if let Some(device_state) =
+                    self.devices.get_mut(&dev_paused.device)
+                {
+                    device_state.active = false;
+
+                    self.last_serial = dev_paused.serial;
+                } else {
+                    println!(
+                        "WARN: unknown device paused: {:?}",
+                        dev_paused.device
+                    );
+                }
+            }
             _ => {}
         }
 
@@ -96,6 +174,8 @@ async fn init_ei_and_loop(
 
     let mut ei_state = EiState::new();
 
+    let mut move_interval = tokio::time::interval(Duration::from_millis(500));
+
     loop {
         tokio::select! {
             maybe_ei_event = ei_events.next() => {
@@ -115,7 +195,21 @@ async fn init_ei_and_loop(
                     }
                 };
 
-                ei_state.handle_ei_event(ei_event, &ei_conn).await?;
+                ei_state.handle_ei_event(ei_event, &ei_context, &ei_conn).await?;
+            }
+
+            _ = move_interval.tick() => {
+                if let Some(dev) = ei_state.get_pointer_device() {
+                    println!("boop!");
+                    let ptr = dev.interface::<reis::ei::Pointer>().unwrap();
+                    let serial = ei_conn.serial();
+
+                    // Queue relative motion (dx, dy) and commit with a frame
+                    ptr.motion_relative(50.0, 10.0);
+                    dev.device().frame(serial, monotonic_micros());
+
+                    ei_conn.flush()?;
+                }
             }
         }
     }
