@@ -244,6 +244,7 @@ impl EiState {
 impl Drop for EiState {
     fn drop(&mut self) {
         // TODO: other stuff maybe
+        let _ = self.conn.flush();
         self.conn.connection().disconnect();
     }
 }
