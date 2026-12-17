@@ -57,7 +57,32 @@ async function postPointerRelative(line, mouseSensitivity) {
 	});
 }
 
-export function initDragLine(canvas, mouseSensitivityInput, options = {}) {
+async function postScroll(line, mouseSensitivity) {
+	const data = {
+		input_type: "scroll",
+		dy: (line.end.y - line.start.y) * mouseSensitivity,
+	};
+
+	fetch(
+		"/scroll",
+		{
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json"
+			},
+			body: JSON.stringify(data),
+		}
+	).then((response) => {
+		if (!response.ok) {
+			console.error(`HTTP reponse not ok: ${response.status}`);
+		}
+	})
+	.catch((error) => {
+		console.error(`HTTP error: ${error}`);
+	});
+}
+
+function initCanvasLine(canvas, mouseSensitivityInput, postData, options = {}) {
   const ctx = canvas.getContext("2d");
   const fadeDuration = options.fadeDuration ?? 500;
   const strokeStyle = options.strokeStyle ?? "green";
@@ -69,7 +94,8 @@ export function initDragLine(canvas, mouseSensitivityInput, options = {}) {
   let lastPoint = null;
   const lineQueue = [];
   let rafId = null;
-  let mouseSensitivity = mouseSensitivityInput.value;
+  let mouseSensitivity = mouseSensitivityInput !== undefined ?
+	parseInt(mouseSensitivityInput.value, 10) : 30;
 
   function getCanvasCoords(e, now) {
     const rect = canvas.getBoundingClientRect();
@@ -83,7 +109,7 @@ export function initDragLine(canvas, mouseSensitivityInput, options = {}) {
   function addLine(start, end) {
 	const line = new Line(start, end);
 	lineQueue.push(line)
-	postPointerRelative(line, mouseSensitivity);
+	postData(line, mouseSensitivity);
   }
 
   function onPointerDown(e) {
@@ -177,7 +203,9 @@ export function initDragLine(canvas, mouseSensitivityInput, options = {}) {
 	mouseSensitivity = e.target.value;
   }
 
-  mouseSensitivityInput.addEventListener("input", updateMouseSensitivity);
+  if (mouseSensitivityInput !== undefined) {
+	mouseSensitivityInput.addEventListener("input", updateMouseSensitivity);
+  }
 
   // Return a cleanup function to stop the loop and remove listeners
   return function destroy() {
@@ -186,8 +214,18 @@ export function initDragLine(canvas, mouseSensitivityInput, options = {}) {
     canvas.removeEventListener("pointermove", onPointerMove);
     canvas.removeEventListener("pointerup", finishDrag);
     canvas.removeEventListener("pointercancel", finishDrag);
-    mouseSensitivityInput.removeEventListener("input", updateMouseSensitivity);
+    if (mouseSensitivityInput !== undefined) {
+		mouseSensitivityInput.removeEventListener("input", updateMouseSensitivity);
+	}
   };
+}
+
+export function initDragPointer(canvas, mouseSensitivityInput, options = {}) {
+	initCanvasLine(canvas, mouseSensitivityInput, postPointerRelative, options);
+}
+
+export function initDragScroll(canvas, mouseSensitivityInput, options = {}) {
+	initCanvasLine(canvas, mouseSensitivityInput, postScroll, options);
 }
 
 export function initMouseClick(leftMouseInput) {

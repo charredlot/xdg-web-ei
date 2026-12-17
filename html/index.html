@@ -16,7 +16,7 @@
 
 			#touchpad {
 				width: 80vw;
-				height: 30vh;
+				height: 25vh;
 
 				touch-action: none;
 				user-select: none;
@@ -26,9 +26,18 @@
 			}
 
 			.row {
-				margin: 20px;
+				margin-top: 10px;
+				margin-bottom: 10px;
 				display: flex;
 				width: 80vw;
+			}
+
+			.column {
+				margin-left: 10px;
+				margin-right: 10px;
+				display: flex;
+				flex-direction: column;
+				align-items: center;
 			}
 
 			input[type="range"] {
@@ -42,7 +51,7 @@
 
 			#scrollpad {
 				width: 40vw;
-				height: 100%;
+				height: 20vw;
 				margin-left: 20px;
 				margin-right: 20px;
 
@@ -55,13 +64,20 @@
 
 		</style>
 		<script type="module">
-			import { initDragLine, initMouseClick } from "./dragCanvas.js";
+			import {
+				initDragPointer,
+				initDragScroll,
+				initMouseClick,
+			 } from "./dragCanvas.js";
 
-			const canvas = document.getElementById("touchpad");
+			const touchpad = document.getElementById("touchpad");
+			const scrollpad = document.getElementById("scrollpad");
 			const mouseSensitivity = document.getElementById("mouse-sensitivity");
+			const scrollSensitivity = document.getElementById("scroll-sensitivity");
 			const leftMouse = document.getElementById("left-mouse");
-			const destructor = initDragLine(canvas, mouseSensitivity);
-			const destructor2 = initMouseClick(leftMouse);
+			const destructor = initDragPointer(touchpad, mouseSensitivity);
+			const destructor2 = initDragScroll(scrollpad, scrollSensitivity);
+			const destructor3 = initMouseClick(leftMouse);
 		</script>
 	</head>
 	<body>
@@ -78,11 +94,28 @@
 				   value="20"/>
 		</div>
 		<div class="row">
-			<canvas id="touchpad">canvas not supported?</canvas>
+			<h2>
+				<label for="scroll-sensitivity">Scroll Sensitivity</label>
+			</h2>
+			<input type="range"
+				   id="scroll-sensitivity"
+				   name="scroll-sensitivity"
+				   min="1"
+				   max="100"
+				   value="20"/>
+		</div>
+		<div class="row">
+			<div class="column">
+				<h2>Touchpad</h2>
+				<canvas id="touchpad">canvas not supported?</canvas>
+			</div>
 		</div>
 		<div class="row">
 			<input type="button" id="left-mouse" value="Left Click"/>
-			<canvas id="scrollpad"></canvas>
+			<div class="column">
+				<h2>Scrollpad</h2>
+				<canvas id="scrollpad"></canvas>
+			</div>
 		</div>
 	</body>
 </html>
