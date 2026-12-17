@@ -6,15 +6,17 @@
 				flex-direction: column;
 				justify-content: center;
 				align-items: flex-start;
+
+				max-width: 100vw;
 			}
 
 			#top-element {
-				margin-top: 40vh;
+				margin-top: 30vh;
 			}
 
-			canvas {
+			#touchpad {
 				width: 80vw;
-				height: 40vh;
+				height: 30vh;
 
 				touch-action: none;
 				user-select: none;
@@ -37,6 +39,20 @@
 				height: 20vw;
 				width: 20vw;
 			}
+
+			#scrollpad {
+				width: 40vw;
+				height: 100%;
+				margin-left: 20px;
+				margin-right: 20px;
+
+				touch-action: none;
+				user-select: none;
+
+				border: 2px solid;
+				background: #eeeeee;
+			}
+
 		</style>
 		<script type="module">
 			import { initDragLine, initMouseClick } from "./dragCanvas.js";
@@ -66,6 +82,7 @@
 		</div>
 		<div class="row">
 			<input type="button" id="left-mouse" value="Left Click"/>
+			<canvas id="scrollpad"></canvas>
 		</div>
 	</body>
 </html>
