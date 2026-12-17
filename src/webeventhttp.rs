@@ -60,8 +60,11 @@ pub fn setup_tls(
     let mut roots = RootCertStore::empty();
     roots.add(CertificateDer::from_pem_file(client_ca_cert_path)?)?;
 
-    let client_verifier =
-        WebPkiClientVerifier::builder(roots.into()).build()?;
+    let client_verifier = WebPkiClientVerifier::builder_with_provider(
+        roots.into(),
+        rustls::crypto::aws_lc_rs::default_provider().into(),
+    )
+    .build()?;
     let mut config = ServerConfig::builder_with_provider(
         rustls::crypto::aws_lc_rs::default_provider().into(),
     )
