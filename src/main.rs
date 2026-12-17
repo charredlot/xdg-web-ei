@@ -1,5 +1,7 @@
 use std::collections::{HashMap, HashSet};
+use std::future::{Future, IntoFuture};
 use std::io;
+use std::net::SocketAddr;
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
@@ -10,6 +12,7 @@ use ashpd::desktop::{
         StartOptions,
     },
 };
+use axum::{Json, Router, extract::State, http::StatusCode, routing::post};
 use futures_util::StreamExt;
 use reis::{
     ei::{self},
@@ -20,10 +23,8 @@ use reis::{
     tokio::{EiConvertEventStream, EiEventStream},
 };
 use rustix::time::{ClockId, clock_gettime};
-
-//use tokio::{
-//	sync::mpsc,
-//};
+use serde::Deserialize;
+use tokio::sync::mpsc;
 
 fn monotonic_micros() -> u64 {
     let ts = clock_gettime(ClockId::Monotonic);
@@ -163,6 +164,8 @@ impl EiState {
 
 async fn init_ei_and_loop(
     ei_fd: std::os::fd::OwnedFd,
+    http_server: impl Future<Output = io::Result<()>>,
+    rx: &mut tokio::sync::mpsc::Receiver<InputCommand>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let stream = UnixStream::from(ei_fd);
     stream.set_nonblocking(true)?;
@@ -176,8 +179,15 @@ async fn init_ei_and_loop(
 
     let mut move_interval = tokio::time::interval(Duration::from_millis(500));
 
+    tokio::pin!(http_server);
+
     loop {
         tokio::select! {
+            res = &mut http_server => {
+                res?;
+                break;
+            }
+
             maybe_ei_event = ei_events.next() => {
                 let Some(ei_event_res) = maybe_ei_event else {
                     eprintln!("None ei_event, EI server disconnected");
@@ -198,9 +208,12 @@ async fn init_ei_and_loop(
                 ei_state.handle_ei_event(ei_event, &ei_context, &ei_conn).await?;
             }
 
+            Some(cmd) = rx.recv() => {
+                // ... handle pointer commands ...
+            }
+
             _ = move_interval.tick() => {
                 if let Some(dev) = ei_state.get_pointer_device() {
-                    println!("boop!");
                     let ptr = dev.interface::<reis::ei::Pointer>().unwrap();
                     let serial = ei_conn.serial();
 
@@ -251,8 +264,34 @@ async fn connect_ei(
     Ok(ei_fd)
 }
 
+#[derive(Debug, Deserialize)]
+pub struct InputCommand {
+    input_type: String,
+    dx: Option<f32>,
+    dy: Option<f32>,
+}
+
+async fn start_http(
+    tx: tokio::sync::mpsc::Sender<InputCommand>,
+) -> Result<impl Future<Output = io::Result<()>>, Box<dyn std::error::Error>> {
+    let app = Router::new();
+    /*
+            .route("/pointer/move", post(move_pointer_handler))
+            .with_state(tx);
+    */
+    let addr = SocketAddr::from(([127, 0, 0, 1], 3000));
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    println!("Listening {}", addr);
+
+    Ok(axum::serve(listener, app).into_future())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let (tx, mut rx) = mpsc::channel::<InputCommand>(256);
+
+    let server = start_http(tx).await?;
+
     let proxy = RemoteDesktop::new().await?;
     let session = proxy
         .create_session(CreateSessionOptions::default())
@@ -266,7 +305,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    let res = init_ei_and_loop(ei_fd).await;
+    let res = init_ei_and_loop(ei_fd, server, &mut rx).await;
     session.close().await?;
 
     res
