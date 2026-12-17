@@ -1,7 +1,12 @@
 use std::io;
-use std::net::SocketAddr;
 
-use axum::{Json, Router, extract::State, http::StatusCode, routing::post};
+use axum::{
+    Json, Router,
+    extract::State,
+    http::{StatusCode, header},
+    response::IntoResponse,
+    routing::{get, post},
+};
 
 use crate::protocol::InputCommand;
 
@@ -21,15 +26,35 @@ async fn pointer_relative_handler(
     }
 }
 
+const INDEX_HTML: &'static str = include_str!("../html/index.html");
+const DRAG_CANVAS_JS: &'static str = include_str!("../html/dragCanvas.js");
+
+async fn index_handler() -> impl IntoResponse {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/html")],
+        INDEX_HTML,
+    )
+}
+
+async fn drag_canvas_js_handler() -> impl IntoResponse {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/javascript")],
+        DRAG_CANVAS_JS,
+    )
+}
+
 pub async fn start_http(
+    listen_addr: &std::net::SocketAddr,
     tx: tokio::sync::mpsc::Sender<InputCommand>,
 ) -> Result<impl Future<Output = io::Result<()>>, Box<dyn std::error::Error>> {
     let app = Router::new()
+        .route("/", get(index_handler))
+        .route("/dragCanvas.js", get(drag_canvas_js_handler))
         .route("/pointer/relative", post(pointer_relative_handler))
         .with_state(tx);
-    let addr = SocketAddr::from(([127, 0, 0, 1], 3000));
-    let listener = tokio::net::TcpListener::bind(addr).await?;
-    println!("Listening {}", addr);
+    let listener = tokio::net::TcpListener::bind(listen_addr).await?;
 
     Ok(axum::serve(listener, app).into_future())
 }

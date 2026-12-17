@@ -1,6 +1,7 @@
 use std::fs::{self, OpenOptions};
 use std::future::Future;
 use std::io::{self, Write};
+use std::net::SocketAddr;
 use std::os::unix::fs::OpenOptionsExt;
 use std::time::Duration;
 
@@ -68,7 +69,9 @@ fn write_restore_token(restore_token: &str) -> io::Result<()> {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (tx, mut rx) = mpsc::channel::<protocol::InputCommand>(256);
 
-    let server = webeventhttp::start_http(tx).await?;
+    let addr = SocketAddr::from(([0, 0, 0, 0], 3000));
+    println!("Listening {}", addr);
+    let server = webeventhttp::start_http(&addr, tx).await?;
 
     let (mut ei_client, restore_token) =
         eiwrap::EiClient::start_ei_client(read_restore_token().as_deref())

@@ -1,0 +1,32 @@
+<html>
+	<head>
+		<style>
+			body {
+				display: flex;
+				justify-content: center;
+				align-items: flex-start;
+			}
+
+			canvas {
+				width: 80vw;
+				height: 40vh;
+				margin-top: 40vh;
+
+				touch-action: none;
+				user-select: none;
+
+				border: 2px solid;
+				background: #eeeeee;
+			}
+		</style>
+		<script type="module">
+			import { initDragLine } from "./dragCanvas.js";
+
+			const canvas = document.getElementById("touchpad");
+			const destructor = initDragLine(canvas);
+		</script>
+	</head>
+	<body>
+		<canvas id="touchpad">canvas not supported?</canvas>
+	</body>
+</html>
