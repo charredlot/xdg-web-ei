@@ -7,6 +7,18 @@ pub struct ICPointerRelative {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum ICMouseButton {
+    Left,
+    Right,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct ICPointerClick {
+    button: ICMouseButton,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ICKeyPress {
     pub code: u32,
 }
@@ -16,6 +28,9 @@ pub struct ICKeyPress {
 pub enum InputCommand {
     #[serde(rename = "pointer_relative")]
     PointerRelative(ICPointerRelative),
+
+    #[serde(rename = "pointer_click")]
+    PointerClick(ICPointerClick),
 
     #[serde(rename = "key_press")]
     KeyPress(ICKeyPress),

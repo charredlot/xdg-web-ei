@@ -173,9 +173,11 @@ export function initDragLine(canvas, mouseSensitivityInput, options = {}) {
   canvas.addEventListener("pointerup", finishDrag);
   canvas.addEventListener("pointercancel", finishDrag);
 
-  mouseSensitivityInput.addEventListener("input", (event) => {
-	mouseSensitivity = event.target.value;
-  });
+  function updateMouseSensitivity(e) {
+	mouseSensitivity = e.target.value;
+  }
+
+  mouseSensitivityInput.addEventListener("input", updateMouseSensitivity);
 
   // Return a cleanup function to stop the loop and remove listeners
   return function destroy() {
@@ -184,5 +186,38 @@ export function initDragLine(canvas, mouseSensitivityInput, options = {}) {
     canvas.removeEventListener("pointermove", onPointerMove);
     canvas.removeEventListener("pointerup", finishDrag);
     canvas.removeEventListener("pointercancel", finishDrag);
+    mouseSensitivityInput.removeEventListener("input", updateMouseSensitivity);
   };
+}
+
+export function initMouseClick(leftMouseInput) {
+	function leftMouseClick(e) {
+		const data = {
+			input_type: "pointer_click",
+			button: "left",
+		};
+	    fetch(
+			"/pointer/click",
+			{
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json"
+				},
+				body: JSON.stringify(data),
+			}
+		).then((response) => {
+			if (!response.ok) {
+				console.error(`HTTP reponse not ok: ${response.status}`);
+			}
+		})
+		.catch((error) => {
+			console.error(`HTTP error: ${error}`);
+		});
+	}
+
+	leftMouseInput.addEventListener("click", leftMouseClick);
+
+	return function destroy() {
+	  leftMouseInput.removeEventListener("click", leftMouseClick);
+	};
 }

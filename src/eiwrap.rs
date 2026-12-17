@@ -21,6 +21,8 @@ use rustix::time::{ClockId, clock_gettime};
 
 use crate::protocol::InputCommand;
 
+const MOUSE_LEFT_CODE: u32 = 0x110;
+
 fn monotonic_micros() -> u64 {
     // this forsaken API specifically requires clock monotonic
     let ts = clock_gettime(ClockId::Monotonic);
@@ -142,6 +144,16 @@ impl EiClient {
         })
     }
 
+    pub fn get_pointer_click_device(&self) -> Option<&Device> {
+        self.devices.iter().find_map(|(device, _)| {
+            if device.has_capability(DeviceCapability::Button) {
+                Some(device)
+            } else {
+                None
+            }
+        })
+    }
+
     pub async fn handle_ei_event(
         &mut self,
         maybe_ei_event: Option<Result<EiEvent, reis::Error>>,
@@ -163,7 +175,9 @@ impl EiClient {
         match ei_event {
             EiEvent::SeatAdded(seat_added) => {
                 seat_added.seat.bind_capabilities(
-                    DeviceCapability::Keyboard | DeviceCapability::Pointer,
+                    DeviceCapability::Keyboard
+                        | DeviceCapability::Pointer
+                        | DeviceCapability::Button,
                 );
                 self.conn.flush()?;
 
@@ -254,6 +268,31 @@ impl EiClient {
                     self.conn.flush()?;
                 } else {
                     eprintln!("ignored cmd {:?}, no pointer device", cmd);
+                }
+            }
+            InputCommand::PointerClick(_pc) => {
+                if let Some(dev) = self.get_pointer_click_device() {
+                    let button = dev.interface::<reis::ei::Button>().unwrap();
+                    let serial = self.conn.serial();
+                    let now_micros = monotonic_micros();
+
+                    // TODO: handle right clicks maybe
+                    button.button(
+                        MOUSE_LEFT_CODE,
+                        reis::ei::button::ButtonState::Press,
+                    );
+                    dev.device().frame(serial, now_micros);
+
+                    // release 50 ms later
+                    button.button(
+                        MOUSE_LEFT_CODE,
+                        reis::ei::button::ButtonState::Released,
+                    );
+                    dev.device().frame(serial, 50 * 1000);
+
+                    self.conn.flush()?;
+                } else {
+                    eprintln!("ignored cmd {:?}, no pointer click device", cmd);
                 }
             }
             _ => {
