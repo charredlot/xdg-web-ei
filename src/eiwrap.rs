@@ -122,36 +122,35 @@ impl EiClient {
         ))
     }
 
+    fn get_device_with_capability(
+        &self,
+        cap: DeviceCapability,
+    ) -> Option<&Device> {
+        self.devices.iter().find_map(|(device, _)| {
+            if device.has_capability(cap) {
+                Some(device)
+            } else {
+                None
+            }
+        })
+    }
+
     // the device names don't seem necessarily unique
     // maybe save keyboard and mouse with Arc?, but brute force for now
     pub fn get_keyboard_device(&self) -> Option<&Device> {
-        self.devices.iter().find_map(|(device, _)| {
-            if device.has_capability(DeviceCapability::Keyboard) {
-                Some(device)
-            } else {
-                None
-            }
-        })
+        self.get_device_with_capability(DeviceCapability::Keyboard)
     }
 
     pub fn get_pointer_device(&self) -> Option<&Device> {
-        self.devices.iter().find_map(|(device, _)| {
-            if device.has_capability(DeviceCapability::Pointer) {
-                Some(device)
-            } else {
-                None
-            }
-        })
+        self.get_device_with_capability(DeviceCapability::Pointer)
     }
 
     pub fn get_pointer_click_device(&self) -> Option<&Device> {
-        self.devices.iter().find_map(|(device, _)| {
-            if device.has_capability(DeviceCapability::Button) {
-                Some(device)
-            } else {
-                None
-            }
-        })
+        self.get_device_with_capability(DeviceCapability::Button)
+    }
+
+    pub fn get_scroll_device(&self) -> Option<&Device> {
+        self.get_device_with_capability(DeviceCapability::Scroll)
     }
 
     pub async fn handle_ei_event(
@@ -177,7 +176,8 @@ impl EiClient {
                 seat_added.seat.bind_capabilities(
                     DeviceCapability::Keyboard
                         | DeviceCapability::Pointer
-                        | DeviceCapability::Button,
+                        | DeviceCapability::Button
+                        | DeviceCapability::Scroll,
                 );
                 self.conn.flush()?;
 
@@ -293,6 +293,20 @@ impl EiClient {
                     self.conn.flush()?;
                 } else {
                     eprintln!("ignored cmd {:?}, no pointer click device", cmd);
+                }
+            }
+            InputCommand::Scroll(scroll_cmd) => {
+                if let Some(dev) = self.get_scroll_device() {
+                    let scroll = dev.interface::<reis::ei::Scroll>().unwrap();
+                    let serial = self.conn.serial();
+                    let now_micros = monotonic_micros();
+
+                    scroll.scroll(0.0, scroll_cmd.dy);
+                    dev.device().frame(serial, now_micros);
+
+                    self.conn.flush()?;
+                } else {
+                    eprintln!("ignored cmd {:?}, no scroll device", cmd);
                 }
             }
             _ => {

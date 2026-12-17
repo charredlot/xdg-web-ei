@@ -13,39 +13,23 @@ use rustls::{
     pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
     server::WebPkiClientVerifier,
 };
+use serde::de::DeserializeOwned;
 
-use crate::protocol::InputCommand;
+use crate::protocol::{
+    ICPointerClick, ICPointerRelative, ICScroll, InputCommand,
+};
 
 const INDEX_HTML: &'static str = include_str!("../html/index.html");
 const DRAG_CANVAS_JS: &'static str = include_str!("../html/dragCanvas.js");
 
-async fn pointer_relative_handler(
+async fn handle_command<T>(
     State(tx): State<tokio::sync::mpsc::Sender<InputCommand>>,
-    Json(payload): Json<InputCommand>,
-) -> StatusCode {
-    let cmd = match payload {
-        InputCommand::PointerRelative(cmd) => cmd,
-        _ => {
-            return StatusCode::BAD_REQUEST;
-        }
-    };
-    match tx.send(InputCommand::PointerRelative(cmd)).await {
-        Ok(_) => StatusCode::OK,
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
-    }
-}
-
-async fn pointer_click_handler(
-    State(tx): State<tokio::sync::mpsc::Sender<InputCommand>>,
-    Json(payload): Json<InputCommand>,
-) -> StatusCode {
-    let cmd = match payload {
-        InputCommand::PointerClick(cmd) => cmd,
-        _ => {
-            return StatusCode::BAD_REQUEST;
-        }
-    };
-    match tx.send(InputCommand::PointerClick(cmd)).await {
+    Json(cmd): Json<T>,
+) -> StatusCode
+where
+    T: DeserializeOwned + Into<InputCommand>,
+{
+    match tx.send(cmd.into()).await {
         Ok(_) => StatusCode::OK,
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
@@ -76,15 +60,17 @@ pub fn setup_tls(
     let mut roots = RootCertStore::empty();
     roots.add(CertificateDer::from_pem_file(client_ca_cert_path)?)?;
 
-    let client_verifier = WebPkiClientVerifier::builder(roots.into()).build()?;
+    let client_verifier =
+        WebPkiClientVerifier::builder(roots.into()).build()?;
     let mut config = ServerConfig::builder_with_provider(
-		rustls::crypto::aws_lc_rs::default_provider().into())
-        .with_safe_default_protocol_versions()?
-        .with_client_cert_verifier(client_verifier)
-        .with_single_cert(
-            vec![CertificateDer::from_pem_file(server_cert_path)?],
-            PrivateKeyDer::from_pem_file(server_key_path)?,
-        )?;
+        rustls::crypto::aws_lc_rs::default_provider().into(),
+    )
+    .with_safe_default_protocol_versions()?
+    .with_client_cert_verifier(client_verifier)
+    .with_single_cert(
+        vec![CertificateDer::from_pem_file(server_cert_path)?],
+        PrivateKeyDer::from_pem_file(server_key_path)?,
+    )?;
     config.alpn_protocols = vec![b"h2".into(), b"http/1.1".into()];
 
     Ok(RustlsConfig::from_config(config.into()))
@@ -100,8 +86,12 @@ pub async fn start_http(
     let app = Router::new()
         .route("/", get(index_handler))
         .route("/dragCanvas.js", get(drag_canvas_js_handler))
-        .route("/pointer/relative", post(pointer_relative_handler))
-        .route("/pointer/click", post(pointer_click_handler))
+        .route(
+            "/pointer/relative",
+            post(handle_command::<ICPointerRelative>),
+        )
+        .route("/pointer/click", post(handle_command::<ICPointerClick>))
+        .route("/scroll", post(handle_command::<ICScroll>))
         .with_state(tx);
 
     let tls_config =
