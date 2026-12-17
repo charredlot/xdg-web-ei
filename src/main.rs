@@ -1,7 +1,9 @@
 use std::collections::{HashMap, HashSet};
+use std::fs::{self, OpenOptions};
 use std::future::{Future, IntoFuture};
-use std::io;
+use std::io::{self, Write};
 use std::net::SocketAddr;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
@@ -230,14 +232,38 @@ async fn init_ei_and_loop(
     Ok(())
 }
 
+const RESTORE_TOKEN_FILENAME: &'static str = "/tmp/webevent_restore_token";
+
+fn read_restore_token() -> io::Result<String> {
+    fs::read_to_string(RESTORE_TOKEN_FILENAME)
+}
+
+fn write_restore_token(restore_token: &str) -> io::Result<()> {
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(RESTORE_TOKEN_FILENAME)?;
+
+    file.write_all(restore_token.as_bytes())?;
+    println!("Saved restore_token to {}", RESTORE_TOKEN_FILENAME);
+    Ok(())
+}
+
 // returns ei_fd
 async fn connect_ei(
     proxy: &RemoteDesktop,
     session: &Session<RemoteDesktop>,
 ) -> Result<std::os::fd::OwnedFd, Box<dyn std::error::Error>> {
-    let device_opts = SelectDevicesOptions::default()
+    let mut device_opts = SelectDevicesOptions::default()
         .set_devices(DeviceType::POINTER | DeviceType::KEYBOARD)
         .set_persist_mode(PersistMode::ExplicitlyRevoked);
+    if let Ok(restore_token) = read_restore_token() {
+        device_opts =
+            device_opts.set_restore_token(Some(restore_token.as_str()));
+    }
+
     proxy.select_devices(&session, device_opts).await?;
     let request = proxy.start(session, None, StartOptions::default()).await?;
 
@@ -245,7 +271,7 @@ async fn connect_ei(
         Ok(selected) => {
             println!("RemoteDesktop selected {:?}", selected.devices());
             if let Some(restore_token) = selected.restore_token() {
-                println!("TODO: save restore_token {} to file", restore_token);
+                write_restore_token(restore_token)?;
             } else {
                 println!(
                     "No RemoteDesktop restore_token, user did not check \"Remember this selection\""
