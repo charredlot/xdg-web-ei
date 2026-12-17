@@ -2,6 +2,7 @@ use std::fs::{self, OpenOptions};
 use std::future::Future;
 use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
+use std::time::Duration;
 
 use tokio::sync::mpsc;
 
@@ -14,6 +15,8 @@ async fn init_ei_and_loop(
     http_server: impl Future<Output = io::Result<()>>,
     rx: &mut tokio::sync::mpsc::Receiver<protocol::InputCommand>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let mut flush_interval = tokio::time::interval(Duration::from_millis(2000));
+
     tokio::pin!(http_server);
 
     loop {
@@ -29,6 +32,12 @@ async fn init_ei_and_loop(
 
             Some(cmd) = rx.recv() => {
                 ei_client.handle_command(&cmd)?;
+            }
+
+            _ = flush_interval.tick() => {
+                // seems like sometimes we need a flush until this is fixed
+                // https://github.com/ids1024/reis/pull/35
+                ei_client.flush()?;
             }
         }
     }

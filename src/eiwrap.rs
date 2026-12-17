@@ -263,6 +263,10 @@ impl EiClient {
         Ok(())
     }
 
+    pub fn flush(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        Ok(self.conn.flush()?)
+    }
+
     pub fn next_event(&mut self) -> Next<'_, EiConvertEventStream> {
         self.events.next()
     }
