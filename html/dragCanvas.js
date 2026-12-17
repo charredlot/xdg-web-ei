@@ -31,11 +31,11 @@ class Line {
 	}
 }
 
-async function postPointerRelative(line) {
+async function postPointerRelative(line, mouseSensitivity) {
 	const data = {
 		input_type: "pointer_relative",
-		dx: line.end.x - line.start.x,
-		dy: line.end.y - line.start.y,
+		dx: (line.end.x - line.start.x) * mouseSensitivity,
+		dy: (line.end.y - line.start.y) * mouseSensitivity,
 	};
 
 	fetch(
@@ -57,7 +57,7 @@ async function postPointerRelative(line) {
 	});
 }
 
-export function initDragLine(canvas, options = {}) {
+export function initDragLine(canvas, mouseSensitivityInput, options = {}) {
   const ctx = canvas.getContext("2d");
   const fadeDuration = options.fadeDuration ?? 500;
   const strokeStyle = options.strokeStyle ?? "green";
@@ -69,6 +69,7 @@ export function initDragLine(canvas, options = {}) {
   let lastPoint = null;
   const lineQueue = [];
   let rafId = null;
+  let mouseSensitivity = mouseSensitivityInput.value;
 
   function getCanvasCoords(e, now) {
     const rect = canvas.getBoundingClientRect();
@@ -82,7 +83,7 @@ export function initDragLine(canvas, options = {}) {
   function addLine(start, end) {
 	const line = new Line(start, end);
 	lineQueue.push(line)
-	postPointerRelative(line);
+	postPointerRelative(line, mouseSensitivity);
   }
 
   function onPointerDown(e) {
@@ -171,6 +172,10 @@ export function initDragLine(canvas, options = {}) {
   canvas.addEventListener("pointermove", onPointerMove);
   canvas.addEventListener("pointerup", finishDrag);
   canvas.addEventListener("pointercancel", finishDrag);
+
+  mouseSensitivityInput.addEventListener("input", (event) => {
+	mouseSensitivity = event.target.value;
+  });
 
   // Return a cleanup function to stop the loop and remove listeners
   return function destroy() {
