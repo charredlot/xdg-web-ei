@@ -71,7 +71,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let addr = SocketAddr::from(([0, 0, 0, 0], 3000));
     println!("Listening {}", addr);
-    let server = webeventhttp::start_http(&addr, tx).await?;
+    let server = webeventhttp::start_http(
+        &addr,
+        "./server.crt",
+        "./server.key",
+        "./ca.crt",
+        tx,
+    )
+    .await?;
 
     let (mut ei_client, restore_token) =
         eiwrap::EiClient::start_ei_client(read_restore_token().as_deref())
