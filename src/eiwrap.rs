@@ -17,6 +17,15 @@ use reis::{
     },
     tokio::EiConvertEventStream,
 };
+use rustix::time::{ClockId, clock_gettime};
+
+use crate::protocol::InputCommand;
+
+fn monotonic_micros() -> u64 {
+    // this forsaken API specifically requires clock monotonic
+    let ts = clock_gettime(ClockId::Monotonic);
+    (ts.tv_sec as u64) * 1_000_000 + (ts.tv_nsec as u64) / 1_000
+}
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EiDeviceState {
@@ -24,7 +33,7 @@ pub struct EiDeviceState {
     emulating: bool,
 }
 
-pub struct EiState {
+pub struct EiClient {
     session: ashpd::desktop::Session<RemoteDesktop>,
     _context: reis::ei::Context,
     conn: ReisEventConnection,
@@ -76,8 +85,8 @@ async fn connect_ei(
     Ok((ei_fd, restore_token_ret))
 }
 
-impl EiState {
-    pub async fn new(
+impl EiClient {
+    pub async fn start_ei_client(
         restore_token: Option<&str>,
     ) -> Result<(Self, Option<String>), Box<dyn std::error::Error>> {
         let proxy = RemoteDesktop::new().await?;
@@ -229,6 +238,31 @@ impl EiState {
         Ok(())
     }
 
+    pub fn handle_command(
+        &mut self,
+        cmd: &InputCommand,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        match cmd {
+            InputCommand::PointerRelative(pr) => {
+                if let Some(dev) = self.get_pointer_device() {
+                    let ptr = dev.interface::<reis::ei::Pointer>().unwrap();
+                    let serial = self.conn.serial();
+
+                    ptr.motion_relative(pr.dx, pr.dy);
+                    dev.device().frame(serial, monotonic_micros());
+
+                    self.conn.flush()?;
+                } else {
+                    eprintln!("ignored cmd {:?}, no pointer device", cmd);
+                }
+            }
+            _ => {
+                eprintln!("cmd not supported: {:?}", cmd);
+            }
+        }
+        Ok(())
+    }
+
     pub fn next_event(&mut self) -> Next<'_, EiConvertEventStream> {
         self.events.next()
     }
@@ -241,7 +275,7 @@ impl EiState {
     }
 }
 
-impl Drop for EiState {
+impl Drop for EiClient {
     fn drop(&mut self) {
         // TODO: other stuff maybe
         let _ = self.conn.flush();

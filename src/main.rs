@@ -3,20 +3,14 @@ use std::future::Future;
 use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
 
-use rustix::time::{ClockId, clock_gettime};
 use tokio::sync::mpsc;
 
 mod eiwrap;
 mod protocol;
 mod webeventhttp;
 
-fn monotonic_micros() -> u64 {
-    let ts = clock_gettime(ClockId::Monotonic);
-    (ts.tv_sec as u64) * 1_000_000 + (ts.tv_nsec as u64) / 1_000
-}
-
 async fn init_ei_and_loop(
-    ei_state: &mut eiwrap::EiState,
+    ei_client: &mut eiwrap::EiClient,
     http_server: impl Future<Output = io::Result<()>>,
     rx: &mut tokio::sync::mpsc::Receiver<protocol::InputCommand>,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -29,12 +23,12 @@ async fn init_ei_and_loop(
                 break;
             }
 
-            maybe_ei_event = ei_state.next_event() => {
-                ei_state.handle_ei_event(maybe_ei_event).await?;
+            maybe_ei_event = ei_client.next_event() => {
+                ei_client.handle_ei_event(maybe_ei_event).await?;
             }
 
             Some(cmd) = rx.recv() => {
-                // ... handle pointer commands ...
+                ei_client.handle_command(&cmd)?;
             }
         }
     }
@@ -67,14 +61,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let server = webeventhttp::start_http(tx).await?;
 
-    let (mut ei_state, restore_token) =
-        eiwrap::EiState::new(read_restore_token().as_deref()).await?;
+    let (mut ei_client, restore_token) =
+        eiwrap::EiClient::start_ei_client(read_restore_token().as_deref())
+            .await?;
     if let Some(restore_token_str) = restore_token {
         write_restore_token(&restore_token_str)?;
     }
 
-    let res = init_ei_and_loop(&mut ei_state, server, &mut rx).await;
-    ei_state.async_cleanup().await?;
+    let res = init_ei_and_loop(&mut ei_client, server, &mut rx).await;
+    ei_client.async_cleanup().await?;
 
     res
 }
