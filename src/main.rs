@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use std::os::unix::fs::OpenOptionsExt;
 use std::time::Duration;
 
+use clap::Parser;
 use tokio::sync::mpsc;
 
 mod eiwrap;
@@ -65,17 +66,37 @@ fn write_restore_token(restore_token: &str) -> io::Result<()> {
     Ok(())
 }
 
+#[derive(Parser, Debug)]
+#[command(about = "HTTPS to XDG EI")]
+struct Args {
+    // Number of times to greet
+    #[arg(long, default_value = "0.0.0.0:3000")]
+    listen_addr: String,
+    #[arg(long, default_value = "./server.crt")]
+    server_cert_path: String,
+    #[arg(long, default_value = "./server.key")]
+    server_key_path: String,
+    #[arg(long, default_value = "./ca.crt")]
+    client_ca_cert_path: String,
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args = Args::parse();
+    println!("boop {:?}", args);
+
     let (tx, mut rx) = mpsc::channel::<protocol::InputCommand>(256);
 
-    let addr = SocketAddr::from(([0, 0, 0, 0], 3000));
+    let addr: SocketAddr = args
+        .listen_addr
+        .parse()
+        .expect("expected valid std::net::SockAddr");
     println!("Listening {}", addr);
     let server = webeventhttp::start_http(
         &addr,
-        "./server.crt",
-        "./server.key",
-        "./ca.crt",
+        &args.server_cert_path,
+        &args.server_key_path,
+        &args.client_ca_cert_path,
         tx,
     )
     .await?;

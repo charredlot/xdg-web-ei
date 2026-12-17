@@ -7,6 +7,7 @@ edition = "2024"
 ashpd = { version = "0.14.3", features = ["tokio", "remote_desktop", "screencast"] }
 axum = { version = "0.8.9", features = ["json", "tokio"] }
 axum-server = { version = "0.9.2", features = ["tls-rustls"] }
+clap = { version = "4.6.10", features = ["derive", "std", "usage"], default-features = false }
 futures-util = "0.3.34"
 reis = { version = "0.7.1", features = ["tokio"] }
 rustix = "1.1.6"
